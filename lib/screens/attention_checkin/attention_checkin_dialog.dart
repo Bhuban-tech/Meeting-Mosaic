@@ -1,14 +1,20 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/meeting.dart';
+import '../../providers/meeting_provider.dart';
 import '../../widgets/gradient_button.dart';
 
 /// Shows the attention check-in as a blurred-backdrop dialog.
 /// Returns the [AttentionLevel] the user selected, or null if
 /// dismissed without a selection.
 Future<AttentionLevel?> showAttentionCheckIn(BuildContext context) {
+  // Dismiss any pending check-in in provider
+  final meetingProvider = context.read<MeetingProvider>();
+  meetingProvider.dismissCheckIn();
+
   return showGeneralDialog<AttentionLevel>(
     context: context,
     barrierLabel: 'Attention check-in',
@@ -49,6 +55,7 @@ class AttentionCheckInDialog extends StatefulWidget {
 class _AttentionCheckInDialogState extends State<AttentionCheckInDialog> {
   AttentionLevel? _selected;
   final _distractionController = TextEditingController();
+  bool _isSubmitting = false;
 
   @override
   void dispose() {
@@ -57,6 +64,7 @@ class _AttentionCheckInDialogState extends State<AttentionCheckInDialog> {
   }
 
   void _submit() {
+    if (_selected == null) return;
     Navigator.of(context).pop(_selected);
   }
 
@@ -186,8 +194,8 @@ class _AttentionCheckInDialogState extends State<AttentionCheckInDialog> {
             ),
             const SizedBox(height: AppSpacing.lg),
             GradientButton(
-              label: 'Submit Check-in',
-              onPressed: _selected == null ? () {} : _submit,
+              label: _isSubmitting ? 'Submitting...' : 'Submit Check-in',
+              onPressed: _selected == null || _isSubmitting ? () {} : _submit,
               gradient: _selected == null
                   ? const LinearGradient(
                       colors: [AppColors.divider, AppColors.divider],

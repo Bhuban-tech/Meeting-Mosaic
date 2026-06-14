@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
-import '../../core/constants/mock_data.dart';
+import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../models/meeting.dart';
+import '../../providers/meeting_provider.dart';
+import '../../providers/user_provider.dart';
+import '../../utils/model_converters.dart';
 import '../../widgets/gradient_button.dart';
 import '../../widgets/meeting_card.dart';
 import '../../widgets/stat_card.dart';
@@ -10,94 +14,179 @@ import '../results/results_screen.dart';
 
 /// Home / dashboard screen: greeting, "Start New Meeting" CTA,
 /// quick stats, and a list of recent meetings.
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final meetings = MockData.recentMeetings;
+  State<HomeScreen> createState() => _HomeScreenState();
+}
 
-    return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg,
-          AppSpacing.lg,
-          AppSpacing.lg,
-          AppSpacing.xl,
+class _HomeScreenState extends State<HomeScreen> {
+  @override
+  void initState() {
+    super.initState();
+    _loadData();
+  }
+
+  Future<void> _loadData() async {
+    final userProvider = context.read<UserProvider>();
+    final meetingProvider = context.read<MeetingProvider>();
+    
+    if (userProvider.user != null) {
+      await meetingProvider.loadMeetings(userProvider.user!.id);
+    }
+  }
+
+  Future<void> _startMeeting() async {
+    final userProvider = context.read<UserProvider>();
+    final meetingProvider = context.read<MeetingProvider>();
+    
+    if (userProvider.user == null) return;
+
+    final meeting = await meetingProvider.startMeeting(
+      'New Meeting',
+      userProvider.user!.id,
+    );
+
+    if (meeting != null && mounted) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ActiveMeetingScreen(
+            meetingId: meeting.id,
+            meetingTitle: meeting.title,
+          ),
         ),
-        children: [
-          _Header(),
-          const SizedBox(height: AppSpacing.lg),
-          _StartMeetingCard(
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const ActiveMeetingScreen()),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Row(
-            children: const [
-              Expanded(
-                child: StatCard(
-                  label: 'AVG FOCUS',
-                  value: '78%',
-                  valueColor: AppColors.focused,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer2<UserProvider, MeetingProvider>(
+      builder: (context, userProvider, meetingProvider, _) {
+        final user = userProvider.user;
+        final stats = userProvider.stats;
+        final meetings = meetingProvider.meetings
+            .map((m) => ModelConverters.toUiMeetingFromSummary(m))
+            .toList();
+
+        return SafeArea(
+          child: RefreshIndicator(
+            onRefresh: _loadData,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.lg,
+                AppSpacing.lg,
+                AppSpacing.xl,
+              ),
+              children: [
+                _Header(userName: user?.name ?? 'User'),
+                const SizedBox(height: AppSpacing.lg),
+                _StartMeetingCard(
+                  onTap: _startMeeting,
+                  isLoading: meetingProvider.isLoading,
                 ),
-              ),
-              SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: StatCard(label: 'MEETINGS', value: '12'),
-              ),
-              SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: StatCard(
-                  label: 'HOURS',
-                  value: '9.4',
-                  valueColor: AppColors.distracted,
+                const SizedBox(height: AppSpacing.lg),
+                Row(
+                  children: [
+                    Expanded(
+                      child: StatCard(
+                        label: 'AVG FOCUS',
+                        value: stats != null
+                            ? '${stats.avgFocus.round()}%'
+                            : '--',
+                        valueColor: AppColors.focused,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: StatCard(
+                        label: 'MEETINGS',
+                        value: stats?.totalMeetings.toString() ?? '--',
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: StatCard(
+                        label: 'HOURS',
+                        value: stats != null
+                            ? stats.totalHours.toStringAsFixed(1)
+                            : '--',
+                        valueColor: AppColors.distracted,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Recent Meetings',
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary,
+                const SizedBox(height: AppSpacing.lg),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Recent Meetings',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () {},
+                      child: const Text('See all'),
+                    ),
+                  ],
                 ),
-              ),
-              TextButton(
-                onPressed: () {},
-                child: const Text('See all'),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          ...meetings.map(
-            (m) => Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-              child: MeetingCard(
-                meeting: m,
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ResultsScreen(meeting: m),
+                const SizedBox(height: AppSpacing.sm),
+                if (meetingProvider.isLoading && meetings.isEmpty)
+                  const Center(child: CircularProgressIndicator())
+                else if (meetings.isEmpty)
+                  const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(AppSpacing.lg),
+                      child: Text(
+                        'No meetings yet.\nStart your first meeting!',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: AppColors.textSecondary),
+                      ),
+                    ),
+                  )
+                else
+                  ...meetings.take(5).map(
+                    (m) => Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                      child: MeetingCard(
+                        meeting: m,
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => ResultsScreen(meeting: m),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ),
+              ],
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
 
 class _Header extends StatelessWidget {
+  final String userName;
+
+  const _Header({required this.userName});
+
+  String get _greeting {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good morning,';
+    if (hour < 17) return 'Good afternoon,';
+    return 'Good evening,';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Row(
@@ -107,12 +196,12 @@ class _Header extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Good morning,',
+              _greeting,
               style: Theme.of(context).textTheme.bodyMedium,
             ),
-            const Text(
-              'Alex',
-              style: TextStyle(
+            Text(
+              userName,
+              style: const TextStyle(
                 fontSize: 26,
                 fontWeight: FontWeight.w700,
                 color: AppColors.textPrimary,
@@ -127,10 +216,10 @@ class _Header extends StatelessWidget {
             gradient: AppColors.primaryGradient,
             shape: BoxShape.circle,
           ),
-          child: const Center(
+          child: Center(
             child: Text(
-              'A',
-              style: TextStyle(
+              userName.isNotEmpty ? userName[0].toUpperCase() : 'U',
+              style: const TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.w700,
                 fontSize: 18,
@@ -146,8 +235,9 @@ class _Header extends StatelessWidget {
 /// Hero card containing the "Start New Meeting" gradient CTA.
 class _StartMeetingCard extends StatelessWidget {
   final VoidCallback onTap;
+  final bool isLoading;
 
-  const _StartMeetingCard({required this.onTap});
+  const _StartMeetingCard({required this.onTap, this.isLoading = false});
 
   @override
   Widget build(BuildContext context) {
@@ -155,7 +245,7 @@ class _StartMeetingCard extends StatelessWidget {
       color: Colors.transparent,
       borderRadius: BorderRadius.circular(AppRadii.card),
       child: InkWell(
-        onTap: onTap,
+        onTap: isLoading ? null : onTap,
         borderRadius: BorderRadius.circular(AppRadii.card),
         child: Container(
           padding: const EdgeInsets.all(AppSpacing.lg),
@@ -173,11 +263,11 @@ class _StartMeetingCard extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    const Text(
                       'READY WHEN YOU ARE',
                       style: TextStyle(
                         color: Colors.white70,
@@ -186,10 +276,10 @@ class _StartMeetingCard extends StatelessWidget {
                         letterSpacing: 0.6,
                       ),
                     ),
-                    SizedBox(height: 6),
+                    const SizedBox(height: 6),
                     Text(
-                      'Start New Meeting',
-                      style: TextStyle(
+                      isLoading ? 'Starting...' : 'Start New Meeting',
+                      style: const TextStyle(
                         color: Colors.white,
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
@@ -205,11 +295,19 @@ class _StartMeetingCard extends StatelessWidget {
                   color: Colors.white.withOpacity(0.2),
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: const Icon(
-                  Icons.videocam_rounded,
-                  color: Colors.white,
-                  size: 24,
-                ),
+                child: isLoading
+                    ? const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2,
+                        ),
+                      )
+                    : const Icon(
+                        Icons.videocam_rounded,
+                        color: Colors.white,
+                        size: 24,
+                      ),
               ),
             ],
           ),
