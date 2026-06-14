@@ -3,7 +3,7 @@ class ApiConfig {
   ApiConfig._();
 
   // Base URL - change this for production
-  static const String baseUrl = 'http://10.0.2.2:8080'; // Android emulator
+  static const String baseUrl = 'http://192.168.18.50:8080'; // Android emulator
   // static const String baseUrl = 'http://localhost:8080'; // iOS simulator
   // static const String baseUrl = 'https://your-api.com'; // Production
 
